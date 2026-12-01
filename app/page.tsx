@@ -21,7 +21,6 @@ import {
 } from "lucide-react";
 import {
   isTicket,
-  sampleTickets,
   statuses,
   storageKey,
   type Status,
@@ -68,8 +67,15 @@ export default function Dashboard() {
         const parsed: unknown = JSON.parse(saved);
         if (!Array.isArray(parsed) || !parsed.every(isTicket))
           throw new Error("Invalid saved tickets");
-        setTickets(parsed);
-      } else setTickets(sampleTickets);
+        // Remove the fixed demo records from earlier versions while preserving user-created tickets.
+        const cleaned = parsed.filter(
+          (ticket) => !/^TK-100[1-7]$/.test(ticket.id),
+        );
+        if (cleaned.length !== parsed.length) {
+          localStorage.setItem(storageKey, JSON.stringify(cleaned));
+        }
+        setTickets(cleaned);
+      }
     } catch {
       setError(
         "Saved tickets could not be loaded. Please check your browser storage.",
@@ -234,7 +240,7 @@ export default function Dashboard() {
             <span className="avatar">S</span>
             <div>
               <strong>Support admin</strong>
-              <span>Demo workspace</span>
+              <span>Support workspace</span>
             </div>
           </div>
         </div>
@@ -245,7 +251,7 @@ export default function Dashboard() {
             Workspace <ChevronRight size={14} />
             <strong>{section === "tickets" ? "Tickets" : "Overview"}</strong>
           </div>
-          <span className="demo-label">Sample data · Local demo</span>
+          <span className="demo-label">Ticket workspace</span>
         </header>
         <div className="content">
           <div className="page-heading">
