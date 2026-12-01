@@ -18,6 +18,8 @@ import {
   Mail,
   SlidersHorizontal,
   ArrowUpRight,
+  Users,
+  Building2,
 } from "lucide-react";
 import {
   isTicket,
@@ -27,6 +29,9 @@ import {
   type Ticket,
 } from "@/lib/tickets";
 
+import { request } from "@/lib/client";
+import { LeadsPanel } from "@/components/leads-panel";
+import { BusinessPanel } from "@/components/business-panel";
 const statusIcons = {
   Open: Circle,
   "In Progress": Clock3,
@@ -48,9 +53,12 @@ const formatDate = (date: string) =>
 
 export default function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
+  const [saving, setSaving] = useState(false);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
-  const [section, setSection] = useState<"tickets" | "overview">("tickets");
+  const [section, setSection] = useState<
+    "tickets" | "overview" | "leads" | "business"
+  >("tickets");
   const [view, setView] = useState<"board" | "list">("board");
   const [query, setQuery] = useState("");
   const [priority, setPriority] = useState("All priorities");
@@ -61,42 +69,47 @@ export default function Dashboard() {
   const dialog = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
-        if (!Array.isArray(parsed) || !parsed.every(isTicket))
-          throw new Error("Invalid saved tickets");
-        // Remove the fixed demo records from earlier versions while preserving user-created tickets.
-        const cleaned = parsed.filter(
-          (ticket) => !/^TK-100[1-7]$/.test(ticket.id),
-        );
-        if (cleaned.length !== parsed.length) {
-          localStorage.setItem(storageKey, JSON.stringify(cleaned));
+    let active = true;
+    let loading = false;
+    async function load() {
+      if (loading) return;
+      loading = true;
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+          if (!Array.isArray(parsed) || !parsed.every(isTicket))
+            throw new Error("Saved browser tickets could not be imported.");
+          await request("/api/tickets/import", {
+            method: "POST",
+            body: JSON.stringify(parsed),
+          });
+          localStorage.removeItem(storageKey);
         }
-        setTickets(cleaned);
+        const records = await request<Ticket[]>("/api/tickets");
+        if (active) {
+          setTickets(records);
+          setReady(true);
+        }
+      } catch (error) {
+        if (active)
+          setError(
+            error instanceof Error ? error.message : "Unable to load tickets",
+          );
+      } finally {
+        loading = false;
       }
-    } catch {
-      setError(
-        "Saved tickets could not be loaded. Please check your browser storage.",
-      );
     }
-    setReady(true);
+    void load();
+    const timer = setInterval(() => {
+      if (!document.hidden) void load();
+    }, 5000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
   }, []);
 
-  function persist(next: Ticket[]) {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-      setTickets(next);
-      setError("");
-      return true;
-    } catch {
-      setError(
-        "Your changes could not be saved. Please allow browser storage and try again.",
-      );
-      return false;
-    }
-  }
   useEffect(() => {
     if (creating || selected) dialog.current?.showModal();
     else dialog.current?.close();
@@ -110,41 +123,49 @@ export default function Dashboard() {
     setSelected(null);
     setCreating(true);
   }
-  function move(id: string, status: Status) {
-    persist(
-      tickets.map((ticket) =>
-        ticket.id === id ? { ...ticket, status } : ticket,
-      ),
-    );
-  }
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const title = String(data.get("title")).trim();
-    const customer = String(data.get("customer")).trim();
-    const description = String(data.get("description")).trim();
-    if (!title || !customer || !description) {
-      setError("Please enter a title, customer name, and description.");
-      return;
+  async function move(id: string, status: Status) {
+    try {
+      const updated = await request<Ticket>(`/api/tickets/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status }),
+      });
+      setTickets((current) =>
+        current.map((ticket) => (ticket.id === id ? updated : ticket)),
+      );
+      setError("");
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "Unable to update ticket",
+      );
     }
-    const ticket: Ticket = {
-      id: selected?.id ?? `TK-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
-      title,
-      customer,
-      description,
-      email: String(data.get("email")).trim(),
-      priority: data.get("priority") as Ticket["priority"],
-      status: data.get("status") as Status,
-      createdAt: selected?.createdAt ?? new Date().toISOString(),
-    };
-    if (
-      persist(
+  }
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setSaving(true);
+    try {
+      const saved = await request<Ticket>(
+        selected ? `/api/tickets/${selected.id}` : "/api/tickets",
+        {
+          method: selected ? "PATCH" : "POST",
+          body: JSON.stringify(data),
+        },
+      );
+      setTickets((current) =>
         selected
-          ? tickets.map((item) => (item.id === selected.id ? ticket : item))
-          : [ticket, ...tickets],
-      )
-    )
+          ? current.map((ticket) => (ticket.id === saved.id ? saved : ticket))
+          : [saved, ...current],
+      );
+      setError("");
       closeDialog();
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "Unable to save ticket",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   const filtered = tickets.filter(
     (ticket) =>
@@ -212,7 +233,7 @@ export default function Dashboard() {
           <span className="workspace-icon">S</span>
           <div>
             <strong>Support workspace</strong>
-            <span>Local workspace</span>
+            <span>Support workspace</span>
           </div>
         </div>
         <span className="nav-label">WORKSPACE</span>
@@ -230,12 +251,24 @@ export default function Dashboard() {
             <TicketIcon size={19} /> Tickets{" "}
             <span className="nav-count">{tickets.length}</span>
           </button>
+          <button
+            className={section === "leads" ? "nav-item active" : "nav-item"}
+            onClick={() => setSection("leads")}
+          >
+            <Users size={19} /> Leads
+          </button>
+          <button
+            className={section === "business" ? "nav-item active" : "nav-item"}
+            onClick={() => setSection("business")}
+          >
+            <Building2 size={19} /> Business info
+          </button>
         </nav>
         <div className="sidebar-bottom">
           <div className="local-indicator">
-            <span /> Browser storage
+            <span /> {ready ? "Database connected" : "Connecting…"}
           </div>
-          <p>Tickets are saved on this device.</p>
+          <p>Tickets and leads in one place.</p>
           <div className="profile">
             <span className="avatar">S</span>
             <div>
@@ -249,318 +282,342 @@ export default function Dashboard() {
         <header className="topbar">
           <div>
             Workspace <ChevronRight size={14} />
-            <strong>{section === "tickets" ? "Tickets" : "Overview"}</strong>
+            <strong>
+              {
+                {
+                  tickets: "Tickets",
+                  overview: "Overview",
+                  leads: "Leads",
+                  business: "Business info",
+                }[section]
+              }
+            </strong>
           </div>
           <span className="demo-label">Ticket workspace</span>
         </header>
         <div className="content">
-          <div className="page-heading">
-            <div>
-              <div className="eyebrow">CUSTOMER SUPPORT</div>
-              <h1>
-                {section === "tickets"
-                  ? "Support tickets"
-                  : "Workspace overview"}
-              </h1>
-              <p>
-                {section === "tickets"
-                  ? "Track requests and keep every support ticket moving."
-                  : "A clear view of the work that needs your attention."}
-              </p>
-            </div>
-            <button
-              className="primary-button"
-              disabled={!ready}
-              onClick={() => create()}
-            >
-              <Plus size={18} /> Create ticket
-            </button>
-          </div>
-          {error && (
-            <div className="error" role="alert">
-              {error}
-            </div>
-          )}
-          <div className="stats">
-            {[
-              {
-                label: "Total tickets",
-                value: tickets.length,
-                icon: TicketIcon,
-                hint: "All support requests",
-                tone: "blue",
-              },
-              {
-                label: "Open",
-                value: counts[0],
-                icon: Circle,
-                hint: "Ready for a first response",
-                tone: "orange",
-              },
-              {
-                label: "In progress",
-                value: counts[1],
-                icon: Clock3,
-                hint: "Currently being worked on",
-                tone: "blue",
-              },
-              {
-                label: "Resolved",
-                value: counts[2],
-                icon: CircleCheck,
-                hint: "Help delivered",
-                tone: "green",
-              },
-            ].map((stat) => (
-              <div className="stat" key={stat.label}>
-                <div className="stat-label">
-                  {stat.label}
-                  <span className={`stat-icon ${stat.tone}`}>
-                    <stat.icon size={17} />
-                  </span>
-                </div>
-                <strong>
-                  {ready ? stat.value.toString().padStart(2, "0") : "—"}
-                </strong>
-                <span className="stat-hint">{stat.hint}</span>
-              </div>
-            ))}
-          </div>
-          {section === "tickets" ? (
-            <>
-              <div className="tickets-heading">
-                <h2>
-                  All tickets <span>{tickets.length}</span>
-                </h2>
-                <span className="muted">{openCount} awaiting resolution</span>
-              </div>
-              <div className="toolbar">
-                <label className="search">
-                  <Search size={18} />
-                  <input
-                    aria-label="Search tickets"
-                    placeholder="Search tickets or customers…"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                  />
-                  {query && (
-                    <button
-                      aria-label="Clear search"
-                      onClick={() => setQuery("")}
-                    >
-                      <X size={15} />
-                    </button>
-                  )}
-                </label>
-                <div className="toolbar-right">
-                  <label className="filter">
-                    <SlidersHorizontal size={16} />
-                    <select
-                      aria-label="Filter by priority"
-                      value={priority}
-                      onChange={(event) => setPriority(event.target.value)}
-                    >
-                      <option>All priorities</option>
-                      <option>High</option>
-                      <option>Medium</option>
-                      <option>Low</option>
-                    </select>
-                  </label>
-                  <div className="view-switch" aria-label="Ticket view">
-                    <button
-                      aria-pressed={view === "board"}
-                      className={view === "board" ? "selected" : ""}
-                      onClick={() => setView("board")}
-                    >
-                      <Columns3 size={16} /> Board
-                    </button>
-                    <button
-                      aria-pressed={view === "list"}
-                      className={view === "list" ? "selected" : ""}
-                      onClick={() => setView("list")}
-                    >
-                      <List size={16} /> List
-                    </button>
-                  </div>
-                </div>
-              </div>
-              {!ready ? (
-                <div className="empty">Loading your tickets…</div>
-              ) : view === "board" ? (
-                <div className="board">
-                  {statuses.map((status, index) => {
-                    const Icon = statusIcons[status];
-                    const items = filtered.filter(
-                      (ticket) => ticket.status === status,
-                    );
-                    return (
-                      <section
-                        key={status}
-                        aria-label={`${status} tickets`}
-                        className={`column column-${index} ${dragOver === status ? "drag-over" : ""}`}
-                        onDragOver={(event) => {
-                          event.preventDefault();
-                          setDragOver(status);
-                        }}
-                        onDragLeave={(event) => {
-                          if (
-                            !event.currentTarget.contains(
-                              event.relatedTarget as Node,
-                            )
-                          )
-                            setDragOver(null);
-                        }}
-                        onDrop={(event) => {
-                          event.preventDefault();
-                          move(
-                            event.dataTransfer.getData("text/plain"),
-                            status,
-                          );
-                          setDragOver(null);
-                        }}
-                      >
-                        <div className="column-header">
-                          <h3>
-                            <Icon size={17} />
-                            {status}
-                            <span>{items.length}</span>
-                          </h3>
-                          <button
-                            aria-label={`Create ${status.toLowerCase()} ticket`}
-                            onClick={() => create(status)}
-                          >
-                            <Plus size={17} />
-                          </button>
-                        </div>
-                        <div className="card-stack">
-                          {items.map(ticketCard)}
-                          {items.length === 0 && (
-                            <div className="empty">
-                              <Inbox size={24} />
-                              <p>
-                                {query || priority !== "All priorities"
-                                  ? "No matching tickets"
-                                  : "No tickets here yet"}
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          className="add-ticket"
-                          onClick={() => create(status)}
-                        >
-                          <Plus size={15} /> Add ticket
-                        </button>
-                      </section>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>Ticket</th>
-                        <th>Customer</th>
-                        <th>Priority</th>
-                        <th>Status</th>
-                        <th>Created</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((ticket) => (
-                        <tr key={ticket.id}>
-                          <td>
-                            <button
-                              className="ticket-link"
-                              onClick={() => setSelected(ticket)}
-                            >
-                              <span className="ticket-id">{ticket.id}</span>
-                              {ticket.title}
-                            </button>
-                          </td>
-                          <td>{ticket.customer}</td>
-                          <td>
-                            <span
-                              className={`priority ${ticket.priority.toLowerCase()}`}
-                            >
-                              {ticket.priority}
-                            </span>
-                          </td>
-                          <td>
-                            <select
-                              aria-label={`Status for ${ticket.id}`}
-                              value={ticket.status}
-                              onChange={(event) =>
-                                move(ticket.id, event.target.value as Status)
-                              }
-                            >
-                              {statuses.map((status) => (
-                                <option key={status}>{status}</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td>{formatDate(ticket.createdAt)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {filtered.length === 0 && (
-                    <div className="empty">No matching tickets</div>
-                  )}
-                </div>
-              )}
-              <div className="board-footer">
-                <span>
-                  {filtered.length} of {tickets.length} tickets
-                </span>
-                <span>
-                  Drag tickets between columns, or open a ticket to change its
-                  status.
-                </span>
-              </div>
-            </>
+          {section === "leads" ? (
+            <LeadsPanel />
+          ) : section === "business" ? (
+            <BusinessPanel />
           ) : (
-            <section className="overview-panel">
-              <div className="panel-heading">
+            <>
+              <div className="page-heading">
                 <div>
-                  <h2>Needs your attention</h2>
-                  <p>Open and in-progress support requests.</p>
+                  <div className="eyebrow">CUSTOMER SUPPORT</div>
+                  <h1>
+                    {section === "tickets"
+                      ? "Support tickets"
+                      : "Workspace overview"}
+                  </h1>
+                  <p>
+                    {section === "tickets"
+                      ? "Track requests and keep every support ticket moving."
+                      : "A clear view of the work that needs your attention."}
+                  </p>
                 </div>
                 <button
-                  className="secondary-button"
-                  onClick={() => setSection("tickets")}
+                  className="primary-button"
+                  disabled={!ready}
+                  onClick={() => create()}
                 >
-                  View all tickets <ArrowUpRight size={16} />
+                  <Plus size={18} /> Create ticket
                 </button>
               </div>
-              {tickets
-                .filter((ticket) => ticket.status !== "Resolved")
-                .map((ticket) => (
-                  <button
-                    className="overview-row"
-                    key={ticket.id}
-                    onClick={() => setSelected(ticket)}
-                  >
-                    <span className="avatar">{initials(ticket.customer)}</span>
-                    <div>
-                      <strong>{ticket.title}</strong>
-                      <span>
-                        {ticket.customer} · {ticket.id}
+              {error && (
+                <div className="error" role="alert">
+                  {error}
+                </div>
+              )}
+              <div className="stats">
+                {[
+                  {
+                    label: "Total tickets",
+                    value: tickets.length,
+                    icon: TicketIcon,
+                    hint: "All support requests",
+                    tone: "blue",
+                  },
+                  {
+                    label: "Open",
+                    value: counts[0],
+                    icon: Circle,
+                    hint: "Ready for a first response",
+                    tone: "orange",
+                  },
+                  {
+                    label: "In progress",
+                    value: counts[1],
+                    icon: Clock3,
+                    hint: "Currently being worked on",
+                    tone: "blue",
+                  },
+                  {
+                    label: "Resolved",
+                    value: counts[2],
+                    icon: CircleCheck,
+                    hint: "Help delivered",
+                    tone: "green",
+                  },
+                ].map((stat) => (
+                  <div className="stat" key={stat.label}>
+                    <div className="stat-label">
+                      {stat.label}
+                      <span className={`stat-icon ${stat.tone}`}>
+                        <stat.icon size={17} />
                       </span>
                     </div>
-                    <span
-                      className={`priority ${ticket.priority.toLowerCase()}`}
-                    >
-                      {ticket.priority}
-                    </span>
-                    <ChevronRight size={16} />
-                  </button>
+                    <strong>
+                      {ready ? stat.value.toString().padStart(2, "0") : "—"}
+                    </strong>
+                    <span className="stat-hint">{stat.hint}</span>
+                  </div>
                 ))}
-              {openCount === 0 && (
-                <div className="empty">You’re all caught up.</div>
+              </div>
+              {section === "tickets" ? (
+                <>
+                  <div className="tickets-heading">
+                    <h2>
+                      All tickets <span>{tickets.length}</span>
+                    </h2>
+                    <span className="muted">
+                      {openCount} awaiting resolution
+                    </span>
+                  </div>
+                  <div className="toolbar">
+                    <label className="search">
+                      <Search size={18} />
+                      <input
+                        aria-label="Search tickets"
+                        placeholder="Search tickets or customers…"
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                      />
+                      {query && (
+                        <button
+                          aria-label="Clear search"
+                          onClick={() => setQuery("")}
+                        >
+                          <X size={15} />
+                        </button>
+                      )}
+                    </label>
+                    <div className="toolbar-right">
+                      <label className="filter">
+                        <SlidersHorizontal size={16} />
+                        <select
+                          aria-label="Filter by priority"
+                          value={priority}
+                          onChange={(event) => setPriority(event.target.value)}
+                        >
+                          <option>All priorities</option>
+                          <option>High</option>
+                          <option>Medium</option>
+                          <option>Low</option>
+                        </select>
+                      </label>
+                      <div className="view-switch" aria-label="Ticket view">
+                        <button
+                          aria-pressed={view === "board"}
+                          className={view === "board" ? "selected" : ""}
+                          onClick={() => setView("board")}
+                        >
+                          <Columns3 size={16} /> Board
+                        </button>
+                        <button
+                          aria-pressed={view === "list"}
+                          className={view === "list" ? "selected" : ""}
+                          onClick={() => setView("list")}
+                        >
+                          <List size={16} /> List
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  {!ready ? (
+                    <div className="empty">Loading your tickets…</div>
+                  ) : view === "board" ? (
+                    <div className="board">
+                      {statuses.map((status, index) => {
+                        const Icon = statusIcons[status];
+                        const items = filtered.filter(
+                          (ticket) => ticket.status === status,
+                        );
+                        return (
+                          <section
+                            key={status}
+                            aria-label={`${status} tickets`}
+                            className={`column column-${index} ${dragOver === status ? "drag-over" : ""}`}
+                            onDragOver={(event) => {
+                              event.preventDefault();
+                              setDragOver(status);
+                            }}
+                            onDragLeave={(event) => {
+                              if (
+                                !event.currentTarget.contains(
+                                  event.relatedTarget as Node,
+                                )
+                              )
+                                setDragOver(null);
+                            }}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              move(
+                                event.dataTransfer.getData("text/plain"),
+                                status,
+                              );
+                              setDragOver(null);
+                            }}
+                          >
+                            <div className="column-header">
+                              <h3>
+                                <Icon size={17} />
+                                {status}
+                                <span>{items.length}</span>
+                              </h3>
+                              <button
+                                aria-label={`Create ${status.toLowerCase()} ticket`}
+                                onClick={() => create(status)}
+                              >
+                                <Plus size={17} />
+                              </button>
+                            </div>
+                            <div className="card-stack">
+                              {items.map(ticketCard)}
+                              {items.length === 0 && (
+                                <div className="empty">
+                                  <Inbox size={24} />
+                                  <p>
+                                    {query || priority !== "All priorities"
+                                      ? "No matching tickets"
+                                      : "No tickets here yet"}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              className="add-ticket"
+                              onClick={() => create(status)}
+                            >
+                              <Plus size={15} /> Add ticket
+                            </button>
+                          </section>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr>
+                            <th>Ticket</th>
+                            <th>Customer</th>
+                            <th>Priority</th>
+                            <th>Status</th>
+                            <th>Created</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filtered.map((ticket) => (
+                            <tr key={ticket.id}>
+                              <td>
+                                <button
+                                  className="ticket-link"
+                                  onClick={() => setSelected(ticket)}
+                                >
+                                  <span className="ticket-id">{ticket.id}</span>
+                                  {ticket.title}
+                                </button>
+                              </td>
+                              <td>{ticket.customer}</td>
+                              <td>
+                                <span
+                                  className={`priority ${ticket.priority.toLowerCase()}`}
+                                >
+                                  {ticket.priority}
+                                </span>
+                              </td>
+                              <td>
+                                <select
+                                  aria-label={`Status for ${ticket.id}`}
+                                  value={ticket.status}
+                                  onChange={(event) =>
+                                    move(
+                                      ticket.id,
+                                      event.target.value as Status,
+                                    )
+                                  }
+                                >
+                                  {statuses.map((status) => (
+                                    <option key={status}>{status}</option>
+                                  ))}
+                                </select>
+                              </td>
+                              <td>{formatDate(ticket.createdAt)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {filtered.length === 0 && (
+                        <div className="empty">No matching tickets</div>
+                      )}
+                    </div>
+                  )}
+                  <div className="board-footer">
+                    <span>
+                      {filtered.length} of {tickets.length} tickets
+                    </span>
+                    <span>
+                      Drag tickets between columns, or open a ticket to change
+                      its status.
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <section className="overview-panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h2>Needs your attention</h2>
+                      <p>Open and in-progress support requests.</p>
+                    </div>
+                    <button
+                      className="secondary-button"
+                      onClick={() => setSection("tickets")}
+                    >
+                      View all tickets <ArrowUpRight size={16} />
+                    </button>
+                  </div>
+                  {tickets
+                    .filter((ticket) => ticket.status !== "Resolved")
+                    .map((ticket) => (
+                      <button
+                        className="overview-row"
+                        key={ticket.id}
+                        onClick={() => setSelected(ticket)}
+                      >
+                        <span className="avatar">
+                          {initials(ticket.customer)}
+                        </span>
+                        <div>
+                          <strong>{ticket.title}</strong>
+                          <span>
+                            {ticket.customer} · {ticket.id}
+                          </span>
+                        </div>
+                        <span
+                          className={`priority ${ticket.priority.toLowerCase()}`}
+                        >
+                          {ticket.priority}
+                        </span>
+                        <ChevronRight size={16} />
+                      </button>
+                    ))}
+                  {openCount === 0 && (
+                    <div className="empty">You’re all caught up.</div>
+                  )}
+                </section>
               )}
-            </section>
+            </>
           )}
         </div>
       </main>
@@ -620,13 +677,21 @@ export default function Dashboard() {
                   <input
                     type="email"
                     name="email"
-                    required
                     maxLength={254}
                     placeholder="name@example.com"
                     defaultValue={selected?.email}
                   />
                 </label>
               </div>
+              <label>
+                Phone number
+                <input
+                  name="phone"
+                  maxLength={40}
+                  placeholder="Contact number (if email is unavailable)"
+                  defaultValue={selected?.phone}
+                />
+              </label>
               <label>
                 Description
                 <textarea
@@ -678,8 +743,16 @@ export default function Dashboard() {
               >
                 Cancel
               </button>
-              <button type="submit" className="primary-button">
-                {selected ? "Save changes" : "Create ticket"}
+              <button
+                type="submit"
+                disabled={saving}
+                className="primary-button"
+              >
+                {saving
+                  ? "Saving…"
+                  : selected
+                    ? "Save changes"
+                    : "Create ticket"}
               </button>
             </div>
           </form>

@@ -6,6 +6,7 @@ export type Ticket = {
   description: string;
   customer: string;
   email: string;
+  phone?: string;
   priority: "Low" | "Medium" | "High";
   status: Status;
   createdAt: string;

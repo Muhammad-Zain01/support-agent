@@ -1,0 +1,105 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "get_business_info",
+      "description": "Read approved business details before answering questions about services, pricing, hours, or FAQs.",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    "server": {
+      "url": "https://YOUR-PUBLIC-HOST/api/vapi/tools"
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_lead",
+      "description": "Save a sales enquiry after the caller agrees to follow-up. Collect at least an email or phone number.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Caller name"
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address, or omit when a phone number is provided."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number, or omit when an email address is provided."
+          },
+          "interest": {
+            "type": "string",
+            "description": "Service the caller is interested in"
+          },
+          "summary": {
+            "type": "string",
+            "description": "Requirements and agreed next steps"
+          }
+        },
+        "required": [
+          "name",
+          "interest",
+          "summary"
+        ]
+      }
+    },
+    "server": {
+      "url": "https://YOUR-PUBLIC-HOST/api/vapi/tools"
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "create_ticket",
+      "description": "Save a support request. Collect at least an email or phone number.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Short issue subject"
+          },
+          "customer": {
+            "type": "string",
+            "description": "Customer name"
+          },
+          "email": {
+            "type": "string",
+            "description": "Email address, or omit when a phone number is provided."
+          },
+          "phone": {
+            "type": "string",
+            "description": "Phone number, or omit when an email address is provided."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description of the problem"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "Low",
+              "Medium",
+              "High"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "customer",
+          "description"
+        ]
+      }
+    },
+    "server": {
+      "url": "https://YOUR-PUBLIC-HOST/api/vapi/tools"
+    }
+  }
+]
