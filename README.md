@@ -4,6 +4,8 @@ A compact support workspace with tickets, leads, and editable business informati
 
 ## Included
 
+- Overview with ticket counts, tickets created per day, and what needs attention first
+- Search across tickets, leads, pages, and actions (⌘K or Ctrl+K), and light and dark themes
 - Ticket creation and editing, Kanban drag-and-drop, list view, search, and priorities
 - Leads with contact details, service interest, enquiry summary, and New / Contacted / Closed statuses
 - Business profile, services, hours, pricing guidance, and FAQs

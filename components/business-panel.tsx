@@ -1,19 +1,27 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
-import { Save } from "lucide-react";
 import { request } from "@/lib/client";
 import { type Business } from "@/lib/models";
+import { ErrorMessage, PageHeader } from "./ui";
 
-export function BusinessPanel() {
+export function BusinessPanel({
+  onChange,
+}: {
+  /** Called with the information as it is loaded and saved. */
+  onChange: (business: Business) => void;
+}) {
   const [business, setBusiness] = useState<Business | null>(null);
   const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [state, setState] = useState<"clean" | "edited" | "saved">("clean");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
     let active = true;
     request<Business>("/api/business")
       .then((data) => {
-        if (active) setBusiness(data);
+        if (active) {
+          setBusiness(data);
+          onChange(data);
+        }
       })
       .catch((error) => {
         if (active) setError(error.message);
@@ -21,23 +29,25 @@ export function BusinessPanel() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [onChange]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
     const input = Object.fromEntries(new FormData(event.currentTarget));
     setSaving(true);
-    setSaved(false);
+    setState("clean");
     try {
-      setBusiness(
-        await request<Business>("/api/business", {
-          method: "PUT",
-          body: JSON.stringify(input),
-        }),
-      );
+      const data = await request<Business>("/api/business", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      });
+      setBusiness(data);
+      onChange(data);
       setError("");
-      setSaved(true);
+      // Anything typed while it was saving is still unsaved.
+      setState((current) => (current === "clean" ? "saved" : current));
     } catch (error) {
+      setState("edited");
       setError(
         error instanceof Error
           ? error.message
@@ -49,29 +59,23 @@ export function BusinessPanel() {
   }
   return (
     <>
-      <div className="page-heading">
-        <div>
-          <h1>Business information</h1>
-          <p>The details your agent can use to answer callers’ questions.</p>
-        </div>
-      </div>
-      {error && (
-        <div className="error" role="alert">
-          {error}
-        </div>
-      )}
+      <PageHeader
+        title="Business information"
+        description="What your agent can tell callers about your business."
+      />
+      <ErrorMessage>{error}</ErrorMessage>
       {business ? (
         <form
-          className="business-form"
+          className="card"
           onSubmit={submit}
-          onChange={() => setSaved(false)}
+          onChange={() => setState("edited")}
         >
-          <section className="business-section">
+          <section className="settings-row">
             <div>
               <h2>About your business</h2>
               <p>Introduce the business and how to reach you.</p>
             </div>
-            <div className="form-body">
+            <div className="fields">
               <label>
                 Business name
                 <input
@@ -91,7 +95,7 @@ export function BusinessPanel() {
                   placeholder="What your business does and who you help"
                 />
               </label>
-              <div className="form-grid">
+              <div className="field-pair">
                 <label>
                   Contact email
                   <input
@@ -112,12 +116,12 @@ export function BusinessPanel() {
               </div>
             </div>
           </section>
-          <section className="business-section">
+          <section className="settings-row">
             <div>
               <h2>Services and availability</h2>
               <p>Give the agent accurate details to share.</p>
             </div>
-            <div className="form-body">
+            <div className="fields">
               <label>
                 Services
                 <textarea
@@ -128,7 +132,7 @@ export function BusinessPanel() {
                   placeholder="List the services you offer"
                 />
               </label>
-              <div className="form-grid">
+              <div className="field-pair">
                 <label>
                   Business hours
                   <textarea
@@ -152,12 +156,12 @@ export function BusinessPanel() {
               </div>
             </div>
           </section>
-          <section className="business-section">
+          <section className="settings-row">
             <div>
               <h2>Common questions</h2>
               <p>Add a question and its approved answer on separate lines.</p>
             </div>
-            <div className="form-body">
+            <div className="fields">
               <label>
                 FAQs
                 <textarea
@@ -172,18 +176,29 @@ export function BusinessPanel() {
               </label>
             </div>
           </section>
-          <div className="business-actions">
+          <div className="card-footer settings-footer">
             <span role="status">
-              {saved ? "Business information saved." : ""}
+              {state === "saved"
+                ? "Changes saved."
+                : state === "edited"
+                  ? "You have unsaved changes."
+                  : ""}
             </span>
-            <button className="primary-button" disabled={saving}>
-              <Save size={16} />
-              {saving ? "Saving…" : "Save information"}
+            <button
+              className="button primary"
+              disabled={saving}
+            >
+              {saving ? "Saving…" : "Save changes"}
             </button>
           </div>
         </form>
       ) : (
-        !error && <div className="empty">Loading business information…</div>
+        !error && (
+          <div className="card" aria-busy="true">
+            <div className="skeleton" />
+            <div className="skeleton" />
+          </div>
+        )
       )}
     </>
   );
