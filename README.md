@@ -112,6 +112,8 @@ POST https://<your-public-host>/api/vapi/tools
 
 Only `/api/vapi/tools` needs to be reachable by Vapi. The rest serve the dashboard.
 
+> **Want the fastest path?** [SETUP.md](SETUP.md) walks through installing the Vapi MCP server in Claude Code, logging in, creating the tools and assistant with it, the local workflow, and going live on a server.
+
 ### Connect Vapi step by step
 
 #### 1. Make the app reachable over HTTPS
